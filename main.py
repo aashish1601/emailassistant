@@ -1,6 +1,6 @@
 from fastapi import Depends, FastAPI, HTTPException, Security
 from fastapi.security import APIKeyHeader
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from dotenv import load_dotenv
 
 import faiss
@@ -25,19 +25,23 @@ API_BASE = os.getenv(
     "CAPGEMINI_API_BASE",
     "https://openai.generative.engine.capgemini.com/v1",
 ).rstrip("/")
-API_KEY = os.getenv("CAPGEMINI_API_KEY", "")
+API_KEY = os.getenv("CAPGEMINI_API_KEY", "").strip()
+if not API_KEY:
+    raise RuntimeError("CAPGEMINI_API_KEY must be configured.")
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "text-embedding-3-small")
 
-# Optional API key to protect backend endpoints when APP_API_KEY is set
-APP_API_KEY = os.getenv("APP_API_KEY", "")
+# Required API key to protect backend endpoints
+APP_API_KEY = os.getenv("APP_API_KEY", "").strip()
+if not APP_API_KEY:
+    raise RuntimeError("APP_API_KEY must be configured.")
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
 # FAISS configuration
 DIMENSION = int(os.getenv("EMBEDDING_DIMENSION", "1536"))
 
-INDEX_FOLDER = "faiss_index"
-INDEX_FILE = f"{INDEX_FOLDER}/index.faiss"
-EMAIL_FILE = f"{INDEX_FOLDER}/emails.json"
+INDEX_FOLDER = os.getenv("INDEX_FOLDER", "faiss_index").strip() or "faiss_index"
+INDEX_FILE = os.path.join(INDEX_FOLDER, "index.faiss")
+EMAIL_FILE = os.path.join(INDEX_FOLDER, "emails.json")
 
 os.makedirs(INDEX_FOLDER, exist_ok=True)
 index_lock = threading.Lock()
@@ -85,7 +89,16 @@ class Email(BaseModel):
     Sender: str
     ReceivedDate: str
     Preview: str
-    MessageId: str = ""
+    MessageId: str = Field(..., min_length=1)
+
+    @field_validator("MessageId")
+    @classmethod
+    def validate_message_id(cls, value: str) -> str:
+        """Normalize MessageId and reject whitespace-only values."""
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("MessageId must not be empty.")
+        return cleaned
 
 
 class SearchRequest(BaseModel):
@@ -96,9 +109,7 @@ class SearchRequest(BaseModel):
 def require_api_key(
     provided_key: str | None = Security(api_key_header),
 ) -> None:
-    """Enforce X-API-Key authentication when APP_API_KEY is configured."""
-    if not APP_API_KEY:
-        return
+    """Enforce mandatory X-API-Key authentication on protected endpoints."""
     if not provided_key or not hmac.compare_digest(provided_key, APP_API_KEY):
         raise HTTPException(status_code=401, detail="Invalid or missing API key.")
 
@@ -214,12 +225,10 @@ def ingest_emails(emails: list[Email]):
         skipped_duplicates = 0
 
         for email in emails:
-            msg_id = email.MessageId.strip()
-            if msg_id and (msg_id in indexed_message_ids or msg_id in seen_in_batch):
+            if email.MessageId in indexed_message_ids or email.MessageId in seen_in_batch:
                 skipped_duplicates += 1
                 continue
-            if msg_id:
-                seen_in_batch.add(msg_id)
+            seen_in_batch.add(email.MessageId)
             new_emails.append(email)
 
         if not new_emails:
@@ -237,8 +246,7 @@ def ingest_emails(emails: list[Email]):
         for email in new_emails:
             email_dict = email.model_dump()
             stored_emails.append(email_dict)
-            if email_dict["MessageId"].strip():
-                indexed_message_ids.add(email_dict["MessageId"].strip())
+            indexed_message_ids.add(email.MessageId)
 
         persist_state()
         total = index.ntotal
