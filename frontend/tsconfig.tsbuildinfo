@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/types.ts","./src/vite-env.d.ts","./src/api/client.ts","./src/components/chatmessagebubble.tsx","./src/components/chatpanel.tsx","./src/components/emailmodal.tsx","./src/components/emailsidebar.tsx","./src/components/formattedanswer.tsx","./src/components/headerbar.tsx","./src/utils/formattext.ts"],"version":"5.9.3"}

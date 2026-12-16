@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from fastapi import APIRouter, Depends
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 
 from app.dependencies import get_excel_sync, get_vector_store
 from app.schemas import Email
@@ -10,7 +10,9 @@ from app.services.excel_sync import ExcelSyncService
 from app.services.vector_store import EmailVectorStore
 
 router = APIRouter()
-UI_FILE = Path(__file__).resolve().parents[2] / "static" / "index.html"
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+FRONTEND_DIST = PROJECT_ROOT / "frontend" / "dist"
+FALLBACK_UI_FILE = PROJECT_ROOT / "static" / "index.html"
 
 
 @router.get("/")
@@ -23,9 +25,23 @@ def home(vector_store: EmailVectorStore = Depends(get_vector_store)) -> dict:
 
 
 @router.get("/ui", include_in_schema=False)
+def redirect_ui() -> RedirectResponse:
+    """Redirect /ui to /ui/ so relative Vite asset URLs resolve cleanly."""
+    return RedirectResponse(url="/ui/", status_code=307)
+
+
+@router.get("/ui/", include_in_schema=False)
 def serve_ui() -> FileResponse:
-    """Serve the SmartMail AI web chat interface."""
-    return FileResponse(UI_FILE)
+    """Serve the React (or fallback) SmartMail AI UI without stale caching."""
+    dist_index = FRONTEND_DIST / "index.html"
+    ui_file = dist_index if dist_index.is_file() else FALLBACK_UI_FILE
+    return FileResponse(
+        ui_file,
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+            "Pragma": "no-cache",
+        },
+    )
 
 
 @router.post("/ingest-emails", dependencies=[Depends(require_api_key)])

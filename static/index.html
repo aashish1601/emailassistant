@@ -296,6 +296,49 @@
       background: var(--panel);
       border: 1px solid var(--border);
       border-bottom-left-radius: 4px;
+      white-space: normal;
+    }
+
+    .bubble h3, .bubble h4 {
+      font-size: 15px;
+      font-weight: 600;
+      color: #f8fafc;
+      margin: 8px 0 6px;
+    }
+
+    .bubble h3:first-child, .bubble h4:first-child, .bubble p:first-child {
+      margin-top: 0;
+    }
+
+    .bubble p {
+      margin: 6px 0;
+    }
+
+    .bubble p:last-child, .bubble ul:last-child, .bubble ol:last-child {
+      margin-bottom: 0;
+    }
+
+    .bubble ul, .bubble ol {
+      margin: 6px 0 8px 20px;
+      padding: 0;
+    }
+
+    .bubble li {
+      margin: 4px 0;
+    }
+
+    .bubble strong {
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    .bubble code {
+      background: rgba(15, 23, 42, 0.75);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 1px 5px;
+      font-size: 12.5px;
+      color: #93c5fd;
     }
 
     .sync-tag {
@@ -463,6 +506,71 @@
       return div.innerHTML;
     }
 
+    function formatInlineMarkdown(escapedLine) {
+      return escapedLine
+        .replace(/`([^`]+)`/g, "<code>$1</code>")
+        .replace(/\*\*([\s\S]+?)\*\*/g, "<strong>$1</strong>")
+        .replace(/(^|[^*])\*([^*]+)\*(?!\*)/g, "$1<em>$2</em>");
+    }
+
+    function formatMarkdownToHtml(raw) {
+      const lines = (raw || "").replace(/\r\n/g, "\n").split("\n");
+      const html = [];
+      let listTag = null;
+
+      function closeList() {
+        if (listTag) {
+          html.push(`</${listTag}>`);
+          listTag = null;
+        }
+      }
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) {
+          closeList();
+          continue;
+        }
+
+        const headingMatch = trimmed.match(/^(#{1,4})\s+(.*)$/);
+        if (headingMatch) {
+          closeList();
+          const tag = headingMatch[1].length <= 2 ? "h3" : "h4";
+          html.push(`<${tag}>${formatInlineMarkdown(escapeHtml(headingMatch[2]))}</${tag}>`);
+          continue;
+        }
+
+        const orderedMatch = trimmed.match(/^(\d+)\.\s+(.*)$/);
+        if (orderedMatch) {
+          if (listTag !== "ol") {
+            closeList();
+            listTag = "ol";
+            html.push(`<ol start="${Number(orderedMatch[1])}">`);
+          }
+          html.push(`<li>${formatInlineMarkdown(escapeHtml(orderedMatch[2]))}</li>`);
+          continue;
+        }
+
+        const bulletMatch = trimmed.match(/^[-*]\s+(.*)$/);
+        if (bulletMatch) {
+          const isIndented = /^\s+[-*]/.test(line);
+          if (listTag !== "ul") {
+            closeList();
+            listTag = "ul";
+            html.push(isIndented ? '<ul style="margin-left: 28px;">' : "<ul>");
+          }
+          html.push(`<li>${formatInlineMarkdown(escapeHtml(bulletMatch[1]))}</li>`);
+          continue;
+        }
+
+        closeList();
+        html.push(`<p>${formatInlineMarkdown(escapeHtml(trimmed))}</p>`);
+      }
+
+      closeList();
+      return html.join("");
+    }
+
     function showBanner(msg, isError = false) {
       if (!msg) {
         banner.style.display = "none";
@@ -501,7 +609,7 @@
       const term = filterInput.value.trim().toLowerCase();
       const filtered = allEmails
         .slice()
-        .reverse()
+        .sort((a, b) => (Date.parse(b.ReceivedDate || "") || 0) - (Date.parse(a.ReceivedDate || "") || 0))
         .filter((e) => {
           if (!term) return true;
           return (
@@ -561,7 +669,11 @@
 
       const bubble = document.createElement("div");
       bubble.className = "bubble";
-      bubble.textContent = text;
+      if (role === "assistant") {
+        bubble.innerHTML = formatMarkdownToHtml(text);
+      } else {
+        bubble.textContent = text;
+      }
       wrapper.appendChild(bubble);
 
       if (role === "assistant" && Array.isArray(meta.sources) && meta.sources.length > 0) {

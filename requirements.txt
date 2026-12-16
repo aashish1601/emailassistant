@@ -5,4 +5,7 @@ faiss-cpu
 numpy
 pydantic
 openpyxl
-
+langchain-core
+langchain-openai
+langchain-community
+langchain-text-splitters
