@@ -7,7 +7,6 @@ import threading
 from fastapi import HTTPException
 from langchain_community.vectorstores import FAISS
 from langchain_core.documents import Document
-from langchain_core.vectorstores import VectorStoreRetriever
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 import openai
 
@@ -83,8 +82,6 @@ class EmailVectorStore:
         self.vectorstore: FAISS | None = None
         self.stored_emails: list[dict] = []
         self.indexed_message_ids: set[str] = set()
-        self._pending_legacy_emails: list[Email] = []
-        self._migrating = False
         self._load_state()
 
     def _load_state(self) -> None:
@@ -118,27 +115,6 @@ class EmailVectorStore:
                 and isinstance(email.get("MessageId"), str)
                 and email["MessageId"].strip()
             }
-        elif loaded_emails:
-            # Defer migrating pre-LangChain emails.json until the first active operation.
-            logger.info(
-                "Detected %d pre-LangChain email(s) in '%s'; will migrate on first sync/query.",
-                len(loaded_emails),
-                self.email_file,
-            )
-            for item in loaded_emails:
-                if isinstance(item, dict) and item.get("MessageId"):
-                    self._pending_legacy_emails.append(Email(**clean_email_dict(item)))
-
-    def _ensure_migrated(self) -> None:
-        """Migrate legacy pre-LangChain emails into LangChain FAISS if needed."""
-        if not self._pending_legacy_emails or self._migrating:
-            return
-        self._migrating = True
-        try:
-            self.ingest_emails(list(self._pending_legacy_emails))
-            self._pending_legacy_emails.clear()
-        finally:
-            self._migrating = False
 
     def _persist_state(self) -> None:
         """Persist LangChain FAISS store and email metadata."""
@@ -154,15 +130,11 @@ class EmailVectorStore:
     def total_indexed(self) -> int:
         """Return the current number of unique indexed emails."""
         with self._lock:
-            if self._pending_legacy_emails and not self.stored_emails:
-                return len(self._pending_legacy_emails)
             return len(self.stored_emails)
 
     def get_all_emails(self) -> list[dict]:
         """Return a snapshot of all stored emails with cleaned display text."""
         with self._lock:
-            if self._pending_legacy_emails and not self.stored_emails:
-                return [email.model_dump() for email in self._pending_legacy_emails]
             return [clean_email_dict(email) for email in self.stored_emails]
 
     def _emails_to_documents(self, emails: list[Email]) -> list[Document]:
@@ -178,7 +150,6 @@ class EmailVectorStore:
 
     def ingest_emails(self, emails: list[Email]) -> dict:
         """Deduplicate, split into Documents, embed, and store in LangChain FAISS."""
-        self._ensure_migrated()
         if not emails:
             return {
                 "status": "success",
@@ -249,19 +220,8 @@ class EmailVectorStore:
             "total_indexed": total,
         }
 
-    def get_retriever(self, top_k: int = 5) -> VectorStoreRetriever:
-        """Return a standard LangChain VectorStoreRetriever for the FAISS index."""
-        if self.vectorstore is None:
-            raise RuntimeError("Vector store is empty; ingest emails first.")
-        return self.vectorstore.as_retriever(
-            search_type="similarity",
-            search_kwargs={"k": top_k},
-        )
-
     def retrieve_documents(self, query: str, top_k: int) -> list[Document]:
         """Retrieve unique top_k email Documents with FAISS L2 distance in metadata."""
-        self._ensure_migrated()
-
         with self._lock:
             if self.vectorstore is None or self.vectorstore.index.ntotal == 0:
                 return []
@@ -302,8 +262,6 @@ class EmailVectorStore:
 
     def retrieve_recent_documents(self, top_k: int) -> list[Document]:
         """Return the top_k most recent emails sorted by ReceivedDate descending."""
-        self._ensure_migrated()
-
         with self._lock:
             if not self.stored_emails:
                 return []
@@ -318,7 +276,12 @@ class EmailVectorStore:
             for item in sorted_emails:
                 cleaned = clean_email_dict(item)
                 cleaned["distance"] = 0.0
-                email_obj = Email(**{k: cleaned.get(k, "") for k in ("Subject", "Sender", "ReceivedDate", "Preview", "MessageId")})
+                email_obj = Email(
+                    **{
+                        k: cleaned.get(k, "")
+                        for k in ("Subject", "Sender", "ReceivedDate", "Preview", "MessageId")
+                    }
+                )
                 docs.append(
                     Document(
                         page_content=format_email_text(email_obj),

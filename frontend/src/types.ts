@@ -30,12 +30,6 @@ export interface AskResponse {
   sources: SourceMatch[];
 }
 
-export interface SearchResponse {
-  query: string;
-  synced_new_emails: number;
-  results: SourceMatch[];
-}
-
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";

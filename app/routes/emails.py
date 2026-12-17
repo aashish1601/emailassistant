@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse, RedirectResponse
 
 from app.dependencies import get_excel_sync, get_vector_store
@@ -12,7 +12,6 @@ from app.services.vector_store import EmailVectorStore
 router = APIRouter()
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 FRONTEND_DIST = PROJECT_ROOT / "frontend" / "dist"
-FALLBACK_UI_FILE = PROJECT_ROOT / "static" / "index.html"
 
 
 @router.get("/")
@@ -32,11 +31,15 @@ def redirect_ui() -> RedirectResponse:
 
 @router.get("/ui/", include_in_schema=False)
 def serve_ui() -> FileResponse:
-    """Serve the React (or fallback) SmartMail AI UI without stale caching."""
+    """Serve the built React SmartMail AI UI without stale caching."""
     dist_index = FRONTEND_DIST / "index.html"
-    ui_file = dist_index if dist_index.is_file() else FALLBACK_UI_FILE
+    if not dist_index.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail="Frontend build not found. Run 'npm run build' inside frontend/.",
+        )
     return FileResponse(
-        ui_file,
+        dist_index,
         headers={
             "Cache-Control": "no-store, no-cache, must-revalidate",
             "Pragma": "no-cache",

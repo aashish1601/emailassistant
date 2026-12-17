@@ -1,7 +1,6 @@
 import type {
   AskResponse,
   EmailsResponse,
-  SearchResponse,
   SyncExcelResponse,
 } from "../types";
 
@@ -55,16 +54,5 @@ export function askEmails(
   return requestJson<AskResponse>("/ask", apiKey, {
     method: "POST",
     body: JSON.stringify({ question, top_k: topK }),
-  });
-}
-
-export function searchEmails(
-  apiKey: string,
-  query: string,
-  topK: number,
-): Promise<SearchResponse> {
-  return requestJson<SearchResponse>("/search", apiKey, {
-    method: "POST",
-    body: JSON.stringify({ query, top_k: topK }),
   });
 }

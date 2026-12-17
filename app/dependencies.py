@@ -27,7 +27,6 @@ def get_container() -> AppContainer:
         api_base=settings.capgemini_api_base,
         api_key=settings.capgemini_api_key,
         embedding_model=settings.embedding_model,
-        embedding_dimension=settings.embedding_dimension,
         chat_model=settings.chat_model,
         chat_fallback_model=settings.chat_fallback_model,
     )
